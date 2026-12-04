@@ -2458,7 +2458,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   })
 
   app.get('/api/web/v1/logs', async (request) => {
-    const result = await listAuditLogs(client, config, upstreamContext(request, config), request.query)
+    const result = await listAuditLogs(client, config, upstreamContext(request, config), request.query, database)
     return { code: 'OK', ...result }
   })
 

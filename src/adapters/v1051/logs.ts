@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import type { AppConfig } from '../../config.js'
 import type { AuditLogEntry, PageMeta } from '../../contracts.js'
+import type { DatabaseClient } from '../../database/client.js'
 import { ApiError } from '../../errors.js'
 import type { DnsmgrClient, RequestContext } from '../../upstream/client.js'
 import { integerValue, pagedOperation, rowsFromOperation, stringValue } from './automation-common.js'
@@ -41,6 +42,7 @@ export async function listAuditLogs(
   config: AppConfig,
   context: RequestContext,
   rawQuery: unknown,
+  database: Pick<DatabaseClient, 'enabled' | 'getUsernamesByIds'>,
 ): Promise<{ data: AuditLogEntry[]; meta: PageMeta }> {
   const query = LogsQuerySchema.parse(rawQuery)
   const result = await executeLegacyOperation(client, config, context, 'logs.list', {
@@ -56,14 +58,27 @@ export async function listAuditLogs(
   const userIds = new Set(page.data.flatMap((entry) => entry.actor.kind === 'user' ? [entry.actor.userId] : []))
   if (userIds.size === 0) return page
 
-  const users = await executeLegacyOperation(client, config, context, 'users.list', {
-    form: { offset: 0, limit: 10_000, sortName: 'id', sortOrder: 'asc' },
-  })
-  const usernames = new Map<number, string>()
-  for (const row of rowsFromOperation(users, '原 dnsmgr 用户列表格式不兼容')) {
-    const id = integerValue(row.id)
-    const username = stringValue(row.username)
-    if (id !== undefined && username && userIds.has(id)) usernames.set(id, username)
+  let usernames: Map<number, string>
+  try {
+    if (database.enabled) {
+      // These IDs came from the permission-filtered legacy log page.
+      usernames = await database.getUsernamesByIds([...userIds])
+    } else {
+      const users = await executeLegacyOperation(client, config, context, 'users.list', {
+        form: { offset: 0, limit: 10_000, sortName: 'id', sortOrder: 'asc' },
+      })
+      usernames = new Map()
+      for (const row of rowsFromOperation(users, '原 dnsmgr 用户列表格式不兼容')) {
+        const id = integerValue(row.id)
+        const username = stringValue(row.username)
+        if (id !== undefined && username && userIds.has(id)) usernames.set(id, username)
+      }
+    }
+  } catch (error) {
+    context.logger?.warn({ source: database.enabled ? 'database' : 'legacy',
+      ...(error instanceof ApiError ? { code: error.code } : {}),
+    }, 'audit log usernames unavailable; returning actor IDs')
+    return page
   }
   return {
     ...page,

@@ -72,6 +72,16 @@ export class DatabaseClient {
     return Object.fromEntries(rows.map((row) => [row.key, row.value ?? '']))
   }
 
+  async getUsernamesByIds(ids: number[]): Promise<Map<number, string>> {
+    if (!this.pool || ids.length === 0) return new Map()
+    const placeholders = ids.map(() => '?').join(',')
+    const rows = await this.query<Array<RowDataPacket & { id: number; username: string }>>(
+      `SELECT \`id\`, \`username\` FROM \`${this.userTable}\` WHERE \`id\` IN (${placeholders})`,
+      ids,
+    )
+    return new Map(rows.map((row) => [Number(row.id), row.username]))
+  }
+
   async updateConfigJsonObjectEntry(
     key: string,
     entryKey: string,

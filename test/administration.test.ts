@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { RowDataPacket } from 'mysql2/promise'
 
 import { buildApp } from '../src/app.js'
 import { createCasSession } from '../src/auth/cas.js'
 import { parseConfig } from '../src/config.js'
+import { DatabaseClient } from '../src/database/client.js'
 import type { FetchLike } from '../src/upstream/client.js'
 
 const apps: Awaited<ReturnType<typeof buildApp>>[] = []
@@ -264,6 +266,54 @@ describe('dashboard, users and logs', () => {
       }],
       meta: { page: 1, pageSize: 10, total: 1 },
     })
+  })
+
+  it('keeps log rows and pagination when the legacy username request returns 502', async () => {
+    let logStatus = 200
+    const app = await appWith((url) => {
+      if (url.pathname === '/internal/log/data') {
+        if (logStatus !== 200) return json({}, { status: logStatus })
+        return json({ total: 21, rows: [{ id: 4, uid: 23, action: '更新记录' }] })
+      }
+      if (url.pathname === '/internal/user/data') return json({}, { status: 502 })
+      throw new Error(`unexpected request: ${url.pathname}`)
+    })
+    const request = { method: 'GET' as const, url: '/api/web/v1/logs?page=2', headers }
+    const response = await app.inject(request)
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toEqual({
+      code: 'OK', data: [{ id: 4, actor: { kind: 'user', userId: 23 }, action: '更新记录', detail: '' }],
+      meta: { page: 2, pageSize: 20, total: 21 },
+    })
+    logStatus = 502
+    expect((await app.inject(request)).statusCode).toBe(502)
+  })
+
+  it('only looks up distinct actor IDs from the authorized page when database access is enabled', async () => {
+    const appConfig = config()
+    appConfig.database.enabled = true
+    appConfig.database.tablePrefix = 'custom_'
+    const query = vi.spyOn(DatabaseClient.prototype, 'query')
+      .mockResolvedValueOnce([{ id: 7, username: 'operator' }] as RowDataPacket[])
+      .mockRejectedValueOnce(new Error('database unavailable'))
+    const upstream = vi.fn((url: URL) => {
+      if (url.pathname !== '/internal/log/data') throw new Error(`unexpected request: ${url.pathname}`)
+      return json({ total: 4, rows: [{ id: 4, uid: 7 }, { id: 3, uid: 7 }, { id: 2, uid: 8 }, { id: 1, uid: 0 }] })
+    })
+    const app = await buildApp({ config: appConfig, fetcher: fakeFetch(upstream), logger: false })
+    apps.push(app)
+    const request = { method: 'GET' as const, url: '/api/web/v1/logs', headers }
+    const result = await app.inject(request)
+    expect(result.statusCode).toBe(200)
+    expect(result.json().data.map((entry: { actor: unknown }) => entry.actor)).toEqual([
+      { kind: 'user', userId: 7, username: 'operator' }, { kind: 'user', userId: 7, username: 'operator' },
+      { kind: 'user', userId: 8 }, { kind: 'administrator' },
+    ])
+    expect(query).toHaveBeenCalledWith('SELECT `id`, `username` FROM `custom_user` WHERE `id` IN (?,?)', [7, 8])
+    const fallback = await app.inject(request)
+    expect(fallback.statusCode).toBe(200)
+    expect(fallback.json().data[0].actor).toEqual({ kind: 'user', userId: 7 })
+    expect(upstream.mock.calls.map(([url]) => url.pathname)).toEqual(['/internal/log/data', '/internal/log/data'])
   })
 })
 
