@@ -61,6 +61,9 @@ export const CertificateOrdersQuerySchema = z.object({
   order: z.enum(['asc', 'desc']).default('desc'),
 }).strict()
 
+const managedKeyOptions = { RSA: [2048, 3072], ECC: [384] }
+const defaultManagedKeySize = 3072
+
 const ManagedOrderSchema = z.object({
   mode: z.literal('managed'),
   accountId: PositiveId,
@@ -68,10 +71,7 @@ const ManagedOrderSchema = z.object({
   keySize: z.coerce.number().int(),
   domains: z.array(z.string().trim().min(1).max(253)).min(1).max(100),
 }).strict().superRefine((value, context) => {
-  const valid = value.keyType === 'RSA'
-    ? value.keySize === 2048 || value.keySize === 3072
-    : value.keySize === 256 || value.keySize === 384
-  if (!valid) {
+  if (!managedKeyOptions[value.keyType].includes(value.keySize)) {
     context.addIssue({ code: 'custom', path: ['keySize'], message: '密钥长度与签名算法不匹配' })
   }
   if (new Set(value.domains.map((domain) => domain.toLowerCase())).size !== value.domains.length) {
@@ -242,11 +242,8 @@ export async function getCertificateOrderForm(
   const html = requireUpstreamHtml(await client.getHtml('/cert/order/add', context), config)
   return {
     accounts: accountOptionsFromHtml(html),
-    keyOptions: {
-      RSA: [2048, 3072],
-      ECC: [256, 384],
-    },
-    defaults: { mode: 'managed' as const, keyType: 'RSA' as const, keySize: 2048 },
+    keyOptions: managedKeyOptions,
+    defaults: { mode: 'managed' as const, keyType: 'RSA' as const, keySize: defaultManagedKeySize },
   }
 }
 

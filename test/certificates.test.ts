@@ -462,10 +462,15 @@ describe('typed certificate API', () => {
       method: 'GET', url: '/api/web/v1/certificate-orders/9/log?processId=..%2F..%2Fsecret', headers,
     })
     const managed = {
-      mode: 'managed', accountId: 3, keyType: 'RSA', keySize: 2048,
+      mode: 'managed', accountId: 3, keyType: 'RSA', keySize: 3072,
       domains: ['example.com', '*.example.com'],
     }
     const manual = { mode: 'manual', certificate: 'CERTIFICATE', privateKey: 'PRIVATE KEY' }
+    const invalidManaged = await app.inject({
+      method: 'POST', url: '/api/web/v1/certificate-orders', headers,
+      payload: { ...managed, keyType: 'ECC', keySize: 256 },
+    })
+    expect(invalidManaged.statusCode).toBe(422)
     const responses = await Promise.all([
       app.inject({ method: 'POST', url: '/api/web/v1/certificate-orders', headers, payload: managed }),
       app.inject({ method: 'PUT', url: '/api/web/v1/certificate-orders/9', headers, payload: manual }),
@@ -492,8 +497,8 @@ describe('typed certificate API', () => {
       code: 'OK',
       data: {
         accounts: [{ id: 3, type: 'acme', label: '3_ACME' }],
-        keyOptions: { RSA: [2048, 3072], ECC: [256, 384] },
-        defaults: { mode: 'managed', keyType: 'RSA', keySize: 2048 },
+        keyOptions: { RSA: [2048, 3072], ECC: [384] },
+        defaults: { mode: 'managed', keyType: 'RSA', keySize: 3072 },
       },
     })
     expect(detail.json()).toMatchObject({
