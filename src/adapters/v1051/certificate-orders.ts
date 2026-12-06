@@ -22,7 +22,7 @@ import {
   stringValue,
   type LegacyObject,
 } from './automation-common.js'
-import { plainText } from './html-state.js'
+import { embeddedJsonAssignment, plainText } from './html-state.js'
 import { executeLegacyOperation } from './operations.js'
 
 const PositiveId = z.coerce.number().int().positive()
@@ -61,17 +61,17 @@ export const CertificateOrdersQuerySchema = z.object({
   order: z.enum(['asc', 'desc']).default('desc'),
 }).strict()
 
-const managedKeyOptions = { RSA: [2048, 3072], ECC: [384] }
-const defaultManagedKeySize = 3072
+const managedKeyOptions = { RSA: [2048, 3072, 4096], ECC: [384] }
+const defaultKeySizes = { RSA: 3072, ECC: 384 }
 
 const ManagedOrderSchema = z.object({
   mode: z.literal('managed'),
   accountId: PositiveId,
   keyType: z.enum(['RSA', 'ECC']),
-  keySize: z.coerce.number().int(),
+  keySize: z.coerce.number().int().optional(),
   domains: z.array(z.string().trim().min(1).max(253)).min(1).max(100),
 }).strict().superRefine((value, context) => {
-  if (!managedKeyOptions[value.keyType].includes(value.keySize)) {
+  if (value.keySize !== undefined && !managedKeyOptions[value.keyType].includes(value.keySize) && !(value.keyType === 'ECC' && value.keySize === 256)) {
     context.addIssue({ code: 'custom', path: ['keySize'], message: '密钥长度与签名算法不匹配' })
   }
   if (new Set(value.domains.map((domain) => domain.toLowerCase())).size !== value.domains.length) {
@@ -100,9 +100,8 @@ export const ProcessLogQuerySchema = z.object({
   processId: z.string().regex(/^[a-f0-9]{32}$/i),
 }).strict()
 
-type CertificateAccountOption = { id: number; label: string; type: string }
-
-function accountOptionsFromHtml(html: string): CertificateAccountOption[] {
+function accountOptionsFromHtml(html: string) {
+  const capabilities = /\bvar\s+orderKeySizes\s*=/.test(html) ? embeddedJsonAssignment(html, 'orderKeySizes') : undefined
   const select = /<select\b(?=[^>]*\bname\s*=\s*["']aid["'])[^>]*>([\s\S]*?)<\/select>/i.exec(html)?.[1]
   if (!select) return []
   return Array.from(select.matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/gi)).flatMap((match) => {
@@ -110,7 +109,15 @@ function accountOptionsFromHtml(html: string): CertificateAccountOption[] {
     const id = Number(/\bvalue\s*=\s*["']([^"']*)["']/i.exec(attributes)?.[1])
     const type = /\bdata-type\s*=\s*["']([^"']*)["']/i.exec(attributes)?.[1]
     const label = plainText(match[2])
-    return Number.isSafeInteger(id) && id > 0 && type && label ? [{ id, type, label }] : []
+    if (!Number.isSafeInteger(id) || id <= 0 || !type || !label) return []
+    const advertised = objectValue((capabilities as Record<string, unknown> | undefined)?.[id])
+    // Older order forms do not advertise CA capabilities or the new RSA option.
+    const rsa = advertised?.RSA ?? (type === 'tencent' ? [2048] : [2048, 3072])
+    const ecc = advertised?.ECC ?? (['tencent', 'aliyun'].includes(type) ? [256] : [384])
+    return [{ id, type, label, keyOptions: {
+      RSA: managedKeyOptions.RSA.filter((size) => Array.isArray(rsa) && rsa.includes(size)),
+      ECC: Array.isArray(ecc) ? [384, 256].filter((size) => ecc.includes(size)).slice(0, 1) : [],
+    } }]
   })
 }
 
@@ -243,7 +250,7 @@ export async function getCertificateOrderForm(
   return {
     accounts: accountOptionsFromHtml(html),
     keyOptions: managedKeyOptions,
-    defaults: { mode: 'managed' as const, keyType: 'RSA' as const, keySize: defaultManagedKeySize },
+    defaults: { mode: 'managed' as const, keyType: 'RSA' as const, keySize: defaultKeySizes.RSA },
   }
 }
 
@@ -281,15 +288,22 @@ export async function getCertificateOrder(
   }
 }
 
-function orderMutationForm(rawBody: unknown) {
+async function orderMutationForm(client: DnsmgrClient, config: AppConfig, context: RequestContext, rawBody: unknown, operation: 'create' | 'update') {
   const body = CertificateOrderMutationSchema.parse(rawBody)
   if (body.mode === 'manual') {
     return { aid: -1, fullchain: body.certificate, privatekey: body.privateKey }
   }
+  const { accounts } = await getCertificateOrderForm(client, config, context)
+  const sizes = accounts.find((account) => account.id === body.accountId)?.keyOptions[body.keyType]
+  const preferred = defaultKeySizes[body.keyType]
+  const keySize = body.keySize ?? (operation === 'create' && sizes?.length ? (sizes.includes(preferred) ? preferred : Math.max(...sizes)) : undefined)
+  if (keySize === undefined || !sizes?.includes(keySize)) {
+    throw new ApiError(422, 'VALIDATION_ERROR', '该 CA 账户不支持所选的密钥长度')
+  }
   return {
     aid: body.accountId,
     keytype: body.keyType,
-    keysize: body.keySize,
+    keysize: keySize,
     domains: body.domains,
   }
 }
@@ -301,7 +315,7 @@ export async function createCertificateOrder(
   rawBody: unknown,
 ) {
   const result = await executeLegacyOperation(client, config, context, 'certificateOrders.create', {
-    form: orderMutationForm(rawBody),
+    form: await orderMutationForm(client, config, context, rawBody, 'create'),
   })
   return operationMessage(result.message)
 }
@@ -314,7 +328,7 @@ export async function updateCertificateOrder(
   rawBody: unknown,
 ) {
   const result = await executeLegacyOperation(client, config, context, 'certificateOrders.update', {
-    form: { id: orderId, ...orderMutationForm(rawBody) },
+    form: { id: orderId, ...await orderMutationForm(client, config, context, rawBody, 'update') },
   })
   return operationMessage(result.message)
 }

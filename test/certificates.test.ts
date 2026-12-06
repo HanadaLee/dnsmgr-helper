@@ -396,7 +396,8 @@ describe('typed certificate API', () => {
     }
     const app = await appWith((url, init) => {
       if (url.pathname === '/internal/cert/order/add' && init.method === 'GET') {
-        return html(`<select name="aid"><option value="">请选择</option><option value="3" data-type="acme">3_ACME</option></select>`)
+        return html(`<select name="aid"><option value="">请选择</option><option value="3" data-type="acme">3_ACME</option><option value="4" data-type="tencent">4_Tencent</option></select>
+          <script>var orderKeySizes = {"3":{"RSA":[3072,2048,4096],"ECC":[384,256]},"4":{"RSA":[2048],"ECC":[256]}};</script>`)
       }
       if (url.pathname === '/internal/cert/order/edit' && init.method === 'GET') {
         return html(`<script>var info = {"id":9,"aid":0,"fullchain":"-----BEGIN CERTIFICATE-----\\nCRT","privatekey":"-----BEGIN PRIVATE KEY-----\\nKEY"};</script>`)
@@ -424,10 +425,14 @@ describe('typed certificate API', () => {
         actionPaths.push(url.pathname)
         const values = form(init)
         if (url.pathname.endsWith('/add')) {
-          expect(values.get('aid')).toBe('3')
+          expect([['3', 'RSA', '4096'], ['4', 'ECC', '256']]).toContainEqual([
+            values.get('aid'), values.get('keytype'), values.get('keysize'),
+          ])
           expect(values.getAll('domains[]')).toEqual(['example.com', '*.example.com'])
         }
-        if (url.pathname.endsWith('/edit')) {
+        if (url.pathname.endsWith('/edit') && values.get('aid') === '3') {
+          expect(values.get('keysize')).toBe('4096')
+        } else if (url.pathname.endsWith('/edit')) {
           expect(Object.fromEntries(values)).toEqual({
             id: '9', aid: '-1', fullchain: 'CERTIFICATE', privatekey: 'PRIVATE KEY',
           })
@@ -462,7 +467,7 @@ describe('typed certificate API', () => {
       method: 'GET', url: '/api/web/v1/certificate-orders/9/log?processId=..%2F..%2Fsecret', headers,
     })
     const managed = {
-      mode: 'managed', accountId: 3, keyType: 'RSA', keySize: 3072,
+      mode: 'managed', accountId: 3, keyType: 'RSA', keySize: 4096,
       domains: ['example.com', '*.example.com'],
     }
     const manual = { mode: 'manual', certificate: 'CERTIFICATE', privateKey: 'PRIVATE KEY' }
@@ -471,8 +476,12 @@ describe('typed certificate API', () => {
       payload: { ...managed, keyType: 'ECC', keySize: 256 },
     })
     expect(invalidManaged.statusCode).toBe(422)
+    const unsupported = await app.inject({ method: 'POST', url: '/api/web/v1/certificate-orders', headers, payload: { ...managed, accountId: 4 } })
+    expect(unsupported.statusCode).toBe(422)
     const responses = await Promise.all([
       app.inject({ method: 'POST', url: '/api/web/v1/certificate-orders', headers, payload: managed }),
+      app.inject({ method: 'POST', url: '/api/web/v1/certificate-orders', headers, payload: { ...managed, accountId: 4, keyType: 'ECC', keySize: undefined } }),
+      app.inject({ method: 'PUT', url: '/api/web/v1/certificate-orders/9', headers, payload: managed }),
       app.inject({ method: 'PUT', url: '/api/web/v1/certificate-orders/9', headers, payload: manual }),
       app.inject({ method: 'DELETE', url: '/api/web/v1/certificate-orders/9', headers }),
       app.inject({ method: 'PATCH', url: '/api/web/v1/certificate-orders/9/auto-renew', headers, payload: { enabled: false } }),
@@ -496,8 +505,11 @@ describe('typed certificate API', () => {
     expect(formResponse.json()).toEqual({
       code: 'OK',
       data: {
-        accounts: [{ id: 3, type: 'acme', label: '3_ACME' }],
-        keyOptions: { RSA: [2048, 3072], ECC: [384] },
+        accounts: [
+          { id: 3, type: 'acme', label: '3_ACME', keyOptions: { RSA: [2048, 3072, 4096], ECC: [384] } },
+          { id: 4, type: 'tencent', label: '4_Tencent', keyOptions: { RSA: [2048], ECC: [256] } },
+        ],
+        keyOptions: { RSA: [2048, 3072, 4096], ECC: [384] },
         defaults: { mode: 'managed', keyType: 'RSA', keySize: 3072 },
       },
     })

@@ -315,6 +315,8 @@
 | `GET` | `/certificate-orders/:orderId/log?processId=...` | 读取签发过程日志 |
 | `GET` | `/certificate-orders/:orderId/artifacts` | 显式获取证书、私钥和 Base64 PFX |
 
+托管订单的可选密钥长度见 `GET /certificate-orders/form` 返回的 `accounts[].keyOptions`。创建时可省略 `keySize`：RSA 优先 3072，ECC 优先 384，否则使用该账户同一算法支持的最高档位。RSA 4096 需显式指定（除非它是回退默认值）；完整更新时传入所选长度，不自动替换为默认值。
+
 托管订单示例：
 
 ```json
@@ -322,7 +324,7 @@
   "mode": "managed",
   "accountId": 3,
   "keyType": "RSA",
-  "keySize": 2048,
+  "keySize": 4096,
   "domains": ["example.com", "*.example.com"]
 }
 ```
