@@ -64,7 +64,6 @@
   "GET /axisnow/rules/get/:id/:uuid => axisnow/rule_get",
   "GET /axisnow/rules/automation/:id/:uuid => axisnow/automation_get",
   "POST /axisnow/rules/automation/save => axisnow/automation_save",
-  "POST /axisnow/rules/automation/restore => axisnow/automation_restore",
   "POST /axisnow/rules/save => axisnow/rule_save",
   "POST /axisnow/rules/status => axisnow/rule_status",
   "POST /axisnow/rules/delete => axisnow/rule_delete",

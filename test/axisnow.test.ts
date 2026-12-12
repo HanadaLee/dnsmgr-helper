@@ -360,7 +360,19 @@ describe('typed AxisNow API', () => {
     })
   })
 
-  it('translates AxisNow automation configuration, status and restore actions', async () => {
+  it('filters tagged EIPs within the selected account before pagination', async () => {
+    const app = await appWith((url, init) => {
+      expect(url.pathname).toBe('/internal/axisnow/eips/data')
+      expect(Object.fromEntries(form(init))).toMatchObject({ account_id: String(accountId), tag_uuid: tagUuid, offset: '20' })
+      return json({ code: 0, total: 21, rows: [] })
+    })
+    const path = '/api/web/v1/axisnow/eips?accountId=' + accountId + '&page=2&tagUuid='
+    const result = await app.inject({ method: 'GET', url: path + tagUuid, headers })
+    expect(result.json()).toMatchObject({ code: 'OK', meta: { total: 21 } })
+    expect((await app.inject({ method: 'GET', url: path + 'invalid', headers })).statusCode).toBe(422)
+  })
+
+  it('translates AxisNow automation tide settings without exposing retired backup controls', async () => {
     const tidePool = { mode: 'customize', groups: [{ type: 'ip', ips: ['192.0.2.20'] }] }
     const failoverPool = { mode: 'customize', groups: [{ type: 'ip', ips: ['192.0.2.30'] }] }
     const app = await appWith((url, init) => {
@@ -404,18 +416,11 @@ describe('typed AxisNow API', () => {
           tide_enabled: '1',
           tide_start: '23:00',
           tide_end: '07:00',
-          failover_enabled: '1',
-          failure_threshold: '4',
-          check_interval_minutes: '10',
         })
         expect(JSON.parse(body.get('tide_pool') ?? '')).toEqual(tidePool)
-        expect(JSON.parse(body.get('failover_pool') ?? '')).toEqual(failoverPool)
+        expect(body.has('failover_pool')).toBe(false)
+        expect(body.has('failover_enabled')).toBe(false)
         return json({ code: 0, msg: '自动调度配置已保存' })
-      }
-      if (url.pathname === '/internal/axisnow/rules/automation/restore') {
-        expect(init.method).toBe('POST')
-        expect(Object.fromEntries(form(init))).toEqual({ account_id: String(accountId), rule_uuid: ruleUuid })
-        return json({ code: 0, msg: '已恢复主地址池并重新布防' })
       }
       throw new Error(`unexpected upstream route: ${url.pathname}`)
     })
@@ -429,10 +434,7 @@ describe('typed AxisNow API', () => {
         tideEnabled: true,
         tideStart: '22:00',
         tidePool,
-        failoverEnabled: true,
-        failoverPool,
         activePool: 'tide',
-        failCount: 1,
         lastHealthState: 'partial',
         probeTemplateUuid: providerUuid,
         probeState: 'healthy',
@@ -441,19 +443,18 @@ describe('typed AxisNow API', () => {
       },
     })
 
+    expect(loaded.json().data).not.toHaveProperty('failoverPool')
+    const rejected = await app.inject({ method: 'PUT', url: path, headers, payload: { failoverEnabled: true, failoverPool } })
+    expect(rejected.statusCode).toBe(422)
     const saved = await app.inject({ method: 'PUT', url: path, headers, payload: {
       tideEnabled: true,
       tideStart: '23:00',
       tideEnd: '07:00',
       tidePool,
-      failoverEnabled: true,
-      failoverPool,
-      failureThreshold: 4,
-      checkIntervalMinutes: 10,
     } })
     expect(saved.json()).toEqual({ code: 'OK', message: '自动调度配置已保存' })
 
     const restored = await app.inject({ method: 'POST', url: `${path}/restore`, headers })
-    expect(restored.json()).toEqual({ code: 'OK', message: '已恢复主地址池并重新布防' })
+    expect(restored.statusCode).toBe(404)
   })
 })

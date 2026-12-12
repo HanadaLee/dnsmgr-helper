@@ -141,6 +141,7 @@ const NotificationsSchema = z.object({
 }).strict().refine((value) => Object.keys(value).length > 0, '至少需要提交一项通知设置')
 
 export const CertificateSettingsMutationSchema = z.object({
+  useAri: z.boolean().optional(),
   renewBeforeDays: z.coerce.number().int().min(0).max(3650).optional(),
   deploymentWindow: z.object({
     startHour: z.coerce.number().int().min(0).max(23),
@@ -275,7 +276,9 @@ export async function getCertificateSettings(
     getCertificateAutomationSettings(reader),
   ])
   const html = requireUpstreamHtml(htmlResult, config)
+  const ari = namedElementAttribute(html, 'select', 'cert_use_ari', 'default')
   return {
+    ...(ari === undefined ? {} : { useAri: ari === '1' }),
     renewBeforeDays: requiredInteger(
       namedElementAttribute(html, 'input', 'cert_renewdays', 'value'),
       0,
@@ -317,6 +320,7 @@ export async function updateCertificateSettings(
   const dcv = body.dcvDelegation
   const result = await executeLegacyOperation(client, config, context, 'system.settings.update', {
     form: {
+      ...(body.useAri === undefined ? {} : { cert_use_ari: body.useAri ? '1' : '0' }),
       ...(body.renewBeforeDays === undefined ? {} : { cert_renewdays: body.renewBeforeDays }),
       ...(body.deploymentWindow
         ? {

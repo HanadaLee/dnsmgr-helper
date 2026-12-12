@@ -47,16 +47,9 @@ export const AxisNowRuleAutomationMutationSchema = z.object({
   tideStart: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, '潮汐开始时间格式无效').default('09:00'),
   tideEnd: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, '潮汐结束时间格式无效').default('18:00'),
   tidePool: AutomationPoolSchema.nullable().optional(),
-  failoverEnabled: z.boolean().default(false),
-  failoverPool: AutomationPoolSchema.nullable().optional(),
-  failureThreshold: z.coerce.number().int().min(1).max(10).default(3),
-  checkIntervalMinutes: z.coerce.number().int().min(1).max(60).default(5),
 }).strict().superRefine((value, context) => {
   if (value.tideEnabled && !value.tidePool) {
     context.addIssue({ code: 'custom', path: ['tidePool'], message: '开启潮汐调度时必须填写潮汐地址池' })
-  }
-  if (value.failoverEnabled && !value.failoverPool) {
-    context.addIssue({ code: 'custom', path: ['failoverPool'], message: '开启备份调度时必须填写故障备份地址池' })
   }
   if (value.tideEnabled && value.tideStart === value.tideEnd) {
     context.addIssue({ code: 'custom', path: ['tideEnd'], message: '潮汐调度的开始和结束时间不能相同' })
@@ -355,7 +348,6 @@ function normalizeRule(value: unknown): AxisNowRule {
   const probeState = stringValue(row.probe_state)
   const automation = objectValue(row.automation)
   const automationActivePool = stringValue(automation?.active_pool)
-  const automationFailoverState = stringValue(automation?.failover_state)
   const automationHealthState = stringValue(automation?.last_health_state)
   const automationLastError = stringValue(automation?.last_error)
   const poolGroups = Array.isArray(row.pool_groups)
@@ -429,11 +421,7 @@ function normalizeRule(value: unknown): AxisNowRule {
       automation: {
         configured: booleanValue(automation.configured),
         ...(automation.tide_enabled !== undefined ? { tideEnabled: booleanValue(automation.tide_enabled) } : {}),
-        ...(automation.failover_enabled !== undefined ? { failoverEnabled: booleanValue(automation.failover_enabled) } : {}),
         ...(automationActivePool ? { activePool: automationActivePool } : {}),
-        ...(automationFailoverState ? { failoverState: automationFailoverState } : {}),
-        ...(automation.fail_count !== undefined ? { failCount: numberValue(automation.fail_count) } : {}),
-        ...(automation.failure_threshold !== undefined ? { failureThreshold: numberValue(automation.failure_threshold) } : {}),
         ...(automationHealthState ? { lastHealthState: automationHealthState } : {}),
         ...(automation.last_switch_at !== undefined ? { lastSwitchAt: numberValue(automation.last_switch_at) } : {}),
         ...(automationLastError ? { lastError: automationLastError } : {}),
@@ -461,7 +449,6 @@ function normalizeAutomation(value: unknown): AxisNowRuleAutomation {
   const primaryPool = objectValue(row.primary_pool)
   if (!primaryPool) throw new ApiError(502, 'UPSTREAM_INVALID_AXISNOW_AUTOMATION', 'AxisNow 自动调度缺少主地址池')
   const tidePool = objectValue(row.tide_pool)
-  const failoverPool = objectValue(row.failover_pool)
   const probeTemplateUuid = stringValue(row.probe_template_uuid)
   const probeState = stringValue(row.probe_state)
   const logs = Array.isArray(row.logs) ? row.logs.map(normalizeAutomationLog) : []
@@ -477,13 +464,7 @@ function normalizeAutomation(value: unknown): AxisNowRuleAutomation {
     tideStart: stringValue(row.tide_start) ?? '09:00',
     tideEnd: stringValue(row.tide_end) ?? '18:00',
     ...(tidePool ? { tidePool } : {}),
-    failoverEnabled: booleanValue(row.failover_enabled),
-    ...(failoverPool ? { failoverPool } : {}),
-    failureThreshold: numberValue(row.failure_threshold, 3),
-    checkIntervalMinutes: Math.max(1, numberValue(row.check_interval_minutes, 5)),
     activePool: stringValue(row.active_pool) ?? 'primary',
-    failoverState: stringValue(row.failover_state) ?? 'armed',
-    failCount: numberValue(row.fail_count),
     lastCheckAt: numberValue(row.last_check_at),
     lastHealthState: stringValue(row.last_health_state) ?? '',
     lastSwitchAt: numberValue(row.last_switch_at),
@@ -789,29 +770,15 @@ export async function saveAxisNowRuleAutomation(
     tide_start: body.tideStart,
     tide_end: body.tideEnd,
     tide_pool: body.tidePool ? JSON.stringify(body.tidePool) : '',
-    failover_enabled: body.failoverEnabled,
-    failover_pool: body.failoverPool ? JSON.stringify(body.failoverPool) : '',
-    failure_threshold: body.failureThreshold,
-    check_interval_minutes: body.checkIntervalMinutes,
-  }))
-}
-
-export async function restoreAxisNowRuleAutomation(
-  client: DnsmgrClient,
-  config: AppConfig,
-  context: RequestContext,
-  accountId: number,
-  rawUuid: string,
-) {
-  return operationResult(await postPayload(client, config, context, '/axisnow/rules/automation/restore', {
-    account_id: AccountId.parse(accountId),
-    rule_uuid: UuidSchema.parse(rawUuid),
   }))
 }
 
 export async function listAxisNowEips(client: DnsmgrClient, config: AppConfig, context: RequestContext, rawQuery: unknown) {
-  const query = ListQuerySchema.parse(rawQuery)
-  const payload = await postPayload(client, config, context, '/axisnow/eips/data', listForm(query, new Set(['address', 'account_name', 'routing_referenced_count', 'updated_at'])))
+  const query = ListQuerySchema.extend({ tagUuid: UuidSchema.optional() }).parse(rawQuery)
+  const payload = await postPayload(client, config, context, '/axisnow/eips/data', {
+    ...listForm(query, new Set(['address', 'account_name', 'routing_referenced_count', 'updated_at'])),
+    ...(query.tagUuid ? { tag_uuid: query.tagUuid } : {}),
+  })
   const rows = Array.isArray(payload.rows) ? payload.rows : []
   return { data: rows.map(normalizeEip), meta: pageMeta(query, payload, rows) }
 }

@@ -620,7 +620,7 @@ describe('typed certificate API', () => {
         return json({ code: 0, msg: 'CNAME 操作成功' })
       }
       if (url.pathname === '/internal/cert/certset' && init.method === 'GET') {
-        return html(`<input name="cert_renewdays" value="14">
+        return html(`<select name="cert_use_ari" default="0"></select><input name="cert_renewdays" value="14">
           <select name="deploy_hour_start" default="1"></select><select name="deploy_hour_end" default="22"></select>
           <select name="cert_notice_mail" default="1"></select><select name="cert_notice_wxtpl" default="0"></select>
           <select name="cert_notice_tgbot" default="2"></select><select name="cert_notice_webhook" default="1"></select>
@@ -629,7 +629,7 @@ describe('typed certificate API', () => {
       if (url.pathname === '/internal/system/set') {
         const values = Object.fromEntries(form(init))
         expect(values).toMatchObject({
-          cert_renewdays: '30', cert_notice_mail: '2', cert_notice_custom_webhook: '1',
+          cert_use_ari: '1', cert_renewdays: '30', cert_notice_mail: '2', cert_notice_custom_webhook: '1',
           helper_cert_local_default: 'local-default',
           helper_cert_dcv_default: 'dcv-default',
         })
@@ -744,7 +744,7 @@ describe('typed certificate API', () => {
     const settingsUpdate = await app.inject({
       method: 'PUT', url: '/api/web/v1/certificate-settings', headers,
       payload: {
-        renewBeforeDays: 30,
+        useAri: true, renewBeforeDays: 30,
         notifications: { email: 'failures-only', customWebhook: 'all' },
         localDeployment: {
           defaultTemplateId: 'local-default',
@@ -758,7 +758,7 @@ describe('typed certificate API', () => {
     })
     expect(settings.json()).toEqual({
       code: 'OK', data: {
-        renewBeforeDays: 14,
+        useAri: false, renewBeforeDays: 14,
         deploymentWindow: { startHour: 1, endHour: 22 },
         notifications: {
           email: 'all', wechat: 'off', telegram: 'failures-only', qqbot: 'off', robotWebhook: 'all', customWebhook: 'off',

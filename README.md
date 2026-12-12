@@ -25,7 +25,7 @@
 - 动态证书字段转换为结构化显示条件，列表凭据脱敏，日志文件标识和系统设置键严格校验
 - CloudFlare 自定义主机名、所有权/证书验证、Fallback、DCV 委派与批量操作 API
 - CloudFlare Tunnel、敏感令牌、Public Hostname、CIDR 和主机名路由的完整 API
-- AxisNow DNS 路由、线路规则、潮汐/故障备份自动调度、EIP（含共享订阅）和标签管理的完整类型化 API
+- AxisNow DNS 路由、线路规则、潮汐调度与空池自动暂停、EIP（含共享订阅）和标签管理的完整类型化 API
 - 仪表盘统计/服务器信息/缓存清理、用户全生命周期、域名权限与脱敏操作日志 API
 - 登录、通知、代理和计划任务的固定字段设置，以及邮件、Telegram、Webhook 和代理测试 API
 - 原 `/api/domain`、`/api/record/*`、`/api/cert/order` 的表单、签名和响应语义兼容

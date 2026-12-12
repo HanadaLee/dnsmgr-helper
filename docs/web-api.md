@@ -376,6 +376,7 @@
 
 ```json
 {
+  "useAri": true,
   "renewBeforeDays": 30,
   "deploymentWindow": { "startHour": 1, "endHour": 22 },
   "notifications": {
@@ -421,8 +422,7 @@ AxisNow 接口按平台账户隔离，helper 只访问原 dnsmgr 已登记的控
 | `GET/POST` | `/axisnow/accounts/:accountId/domains/:domainUuid/rules` | 路由规则列表和新增 |
 | `GET/PUT/DELETE` | `/axisnow/accounts/:accountId/domains/:domainUuid/rules/:ruleUuid` | 路由规则详情、修改和删除 |
 | `PATCH` | `/axisnow/accounts/:accountId/domains/:domainUuid/rules/:ruleUuid/status` | 启用或暂停路由规则 |
-| `GET/PUT` | `/axisnow/accounts/:accountId/domains/:domainUuid/rules/:ruleUuid/automation` | 读取和保存潮汐/故障备份自动调度配置 |
-| `POST` | `/axisnow/accounts/:accountId/domains/:domainUuid/rules/:ruleUuid/automation/restore` | 故障切换后恢复主地址池并重新布防 |
+| `GET/PUT` | `/axisnow/accounts/:accountId/domains/:domainUuid/rules/:ruleUuid/automation` | 读取和保存潮汐调度配置 |
 | `GET/POST` | `/axisnow/eips` | 自有及共享订阅 EIP 列表和新增 |
 | `PUT` | `/axisnow/eips/:uuid` | 修改可管理 EIP |
 | `POST` | `/axisnow/eips/batch-delete` | 按平台账户批量删除 EIP |
@@ -434,7 +434,7 @@ AxisNow 托管域名提交 `providerSource: "platform"`、所选 `dnsProviderUui
 
 路由规则列表通过 `poolGroups`、`poolAddresses`、`poolAddressCount` 和 `poolTruncated` 描述完整地址池，通过 `strategyQuantity`、`strategyInterval` 描述选取策略；地址对象同时提供 `countryCode`、`ispName`、`providerName` 与 `tagNames` 元数据。`resolvedAddresses` 来自 AxisNow 已生成的 DNS 记录，不等同于完整候选地址池；`resolvedUpdatedAt` 来自该规则最新调度事件的 `time_iso8601`，规则配置本身的更新时间仍由 `updatedAt` 提供。
 
-自动调度详情中的 `primaryPool` 是规则当前地址池的快照；`tidePool` 和 `failoverPool` 是预先保存的 AxisNow 地址池对象。故障备份只适用于 A 记录：只有所有候选地址都有明确的 `unavailable` 探测结果并连续达到 `failureThreshold` 才会切换，空列表、缺失状态或数量不完整都不会触发。切换状态为 `switched` 后不会自动回切，必须调用 `restore`；潮汐时间段支持跨午夜配置，计划任务由原 dnsmgr 的 `certtask` 调度链执行。
+`primaryPool` 是主地址池快照，`tidePool` 是潮汐地址池，时间段支持跨午夜。空池自动暂停由路由规则的 `autoPauseOnEmpty` 控制。EIP 列表可组合 `accountId` 和 `tagUuid` 精确筛选。
 
 ## CloudFlare
 

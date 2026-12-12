@@ -629,6 +629,7 @@ export type CertificateDcvDelegationTemplate = {
 }
 
 export type CertificateSettings = {
+  useAri?: boolean
   renewBeforeDays: number
   deploymentWindow: { startHour: number; endHour: number }
   notifications: {
@@ -857,13 +858,7 @@ export type AxisNowRuleAutomation = {
   tideStart: string
   tideEnd: string
   tidePool?: Record<string, unknown>
-  failoverEnabled: boolean
-  failoverPool?: Record<string, unknown>
-  failureThreshold: number
-  checkIntervalMinutes: number
-  activePool: 'primary' | 'tide' | 'failover' | string
-  failoverState: 'armed' | 'switching' | 'switched' | 'restoring' | string
-  failCount: number
+  activePool: 'primary' | 'tide' | string
   lastCheckAt: number
   lastHealthState: string
   lastSwitchAt: number
@@ -906,11 +901,7 @@ export type AxisNowRule = {
   automation?: {
     configured: boolean
     tideEnabled?: boolean
-    failoverEnabled?: boolean
     activePool?: string
-    failoverState?: string
-    failCount?: number
-    failureThreshold?: number
     lastHealthState?: string
     lastSwitchAt?: number
     lastError?: string
